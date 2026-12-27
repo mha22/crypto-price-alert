@@ -1,46 +1,78 @@
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
 
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.api.deps import get_http_client
+from app.core.exceptions import (
+    PriceProviderError,
+    PriceProviderTimeoutError,
+    SymbolNotFoundError,
+)
 from app.schemas.price import ConvertRequest, ConvertResponse, Currency, PriceResponse
-from app.services.price_service import get_mock_price
+from app.services.price_service import fetch_price
 
 router = APIRouter(prefix="/prices", tags=["Prices"])
+
+HttpClientDep = Annotated[httpx.AsyncClient, Depends(get_http_client)]
 
 
 @router.get("/{symbol}", response_model=PriceResponse)
 async def get_price(
     symbol: str,
+    client: HttpClientDep,
     currency: Currency = "USD",
 ) -> PriceResponse:
-    normalized_symbol = symbol.strip().upper()
-    price = await get_mock_price(symbol=normalized_symbol, currency=currency)
-    if price is None:
+    try:
+        return await fetch_price(symbol=symbol, currency=currency, client=client)
+    except SymbolNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Symbol '{normalized_symbol}' not found",
-        )
-    return PriceResponse(
-        symbol=normalized_symbol,
-        currency=currency,
-        price=price,
-        source="mock",
-    )
+            detail=str(exc),
+        ) from exc
+    except PriceProviderTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(exc),
+        ) from exc
+    except PriceProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post("/convert", response_model=ConvertResponse)
-async def convert_price(payload: ConvertRequest) -> ConvertResponse:
-    unit_price = await get_mock_price(
-        symbol=payload.symbol,
-        currency=payload.currency,
-    )
-    if unit_price is None:
+async def convert_price(
+    payload: ConvertRequest,
+    client: HttpClientDep,
+) -> ConvertResponse:
+    try:
+        quote = await fetch_price(
+            symbol=payload.symbol,
+            currency=payload.currency,
+            client=client,
+        )
+    except SymbolNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Symbol '{payload.symbol}' not found",
-        )
+            detail=str(exc),
+        ) from exc
+    except PriceProviderTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(exc),
+        ) from exc
+    except PriceProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
     return ConvertResponse(
-        symbol=payload.symbol,
+        symbol=quote.symbol,
         amount=payload.amount,
-        unit_price=unit_price,
-        total_value=payload.amount * unit_price,
-        currency=payload.currency,
+        unit_price=quote.price,
+        total_value=payload.amount * quote.price,
+        currency=quote.currency,
     )
