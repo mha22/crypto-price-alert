@@ -10,6 +10,11 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
+    COINGECKO_BASE_URL: str = "https://api.coingecko.com/api/v3"
+    NOBITEX_BASE_URL: str = "https://apiv2.nobitex.ir"
+    HTTP_TIMEOUT_SECONDS: float = 5.0
+    COINGECKO_API_KEY: str | None = None
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
