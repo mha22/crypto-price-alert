@@ -10,6 +10,7 @@ class PriceResponse(BaseModel):
     currency: Currency
     price: float = Field(gt=0)
     source: str
+    cached: bool = False
 
 
 class ConvertRequest(BaseModel):
